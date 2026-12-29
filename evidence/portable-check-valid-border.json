@@ -1,0 +1,69 @@
+{
+  "query_count": 3682,
+  "source_XYZ_SHA256": "f2fa95a1c9e267516af1d4e250d17497f0f987d3eb18c92ac880f410bb2ac085",
+  "query_RC_F32_SHA256": "0a37ac752b24cf0525dcbd3e017c00aac6126c2e9cbc6bf135e757f5f9ec43eb",
+  "bicubic": {
+    "False_False": {
+      "hashes": [
+        "ac3b24623046a9f8b4aa3dbc6815281fcd00324a99799578a1c2c8b25eb3f064",
+        "5c050b78607f982122c9b3b112c7bbe774a122bbb41b25d6a2c170b992d218d3"
+      ],
+      "valid_by_category": {
+        "exact_parameter_border": 932,
+        "strict_parameter_inside": 1816,
+        "finite_parameter_outside": 0,
+        "nonfinite_parameter": 0
+      }
+    },
+    "True_False": {
+      "hashes": [
+        "ac3b24623046a9f8b4aa3dbc6815281fcd00324a99799578a1c2c8b25eb3f064",
+        "5c050b78607f982122c9b3b112c7bbe774a122bbb41b25d6a2c170b992d218d3",
+        "ae63db0bb249b12abd51dc584af4680478dd8525c674a14aad5c01c4c6d4281a"
+      ],
+      "valid_by_category": {
+        "exact_parameter_border": 932,
+        "strict_parameter_inside": 1816,
+        "finite_parameter_outside": 0,
+        "nonfinite_parameter": 0
+      }
+    },
+    "False_True": {
+      "hashes": [
+        "ac3b24623046a9f8b4aa3dbc6815281fcd00324a99799578a1c2c8b25eb3f064",
+        "5c050b78607f982122c9b3b112c7bbe774a122bbb41b25d6a2c170b992d218d3",
+        "52f2e7c749cc1b00d7b462526cd4a22189f5eeecdf721d8188ff913aa6f24ffb",
+        "596b50677af50bc15c5ba41332b9fa01c03f03d710e78f3fbf6e205469fba621"
+      ],
+      "valid_by_category": {
+        "exact_parameter_border": 932,
+        "strict_parameter_inside": 1816,
+        "finite_parameter_outside": 0,
+        "nonfinite_parameter": 0
+      }
+    },
+    "True_True": {
+      "hashes": [
+        "ac3b24623046a9f8b4aa3dbc6815281fcd00324a99799578a1c2c8b25eb3f064",
+        "5c050b78607f982122c9b3b112c7bbe774a122bbb41b25d6a2c170b992d218d3",
+        "ae63db0bb249b12abd51dc584af4680478dd8525c674a14aad5c01c4c6d4281a",
+        "52f2e7c749cc1b00d7b462526cd4a22189f5eeecdf721d8188ff913aa6f24ffb",
+        "596b50677af50bc15c5ba41332b9fa01c03f03d710e78f3fbf6e205469fba621"
+      ],
+      "valid_by_category": {
+        "exact_parameter_border": 932,
+        "strict_parameter_inside": 1816,
+        "finite_parameter_outside": 0,
+        "nonfinite_parameter": 0
+      }
+    }
+  },
+  "linear_default_hashes": [
+    "dc2b123737aadd55ced156b35d82387a4921aea5dc15f829917aa1a3830de467",
+    "5c050b78607f982122c9b3b112c7bbe774a122bbb41b25d6a2c170b992d218d3",
+    "5c4649761e57d7cd379d9d89ad0e07f1ce6db98471aead6409a9b188ca4c0c5e",
+    "4e77dfd48039045f49eb95b3b52a7212e5b39e540a10357db86804e4064418d7",
+    "b90b1820bff6b0b30481b262514834adabb907ee119ea191c759089cd02c95d5"
+  ],
+  "original_stock_hashes_match": true
+}

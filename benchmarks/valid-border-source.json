@@ -1,0 +1,17 @@
+{
+  "x.tif": {
+    "url": "https://raw.githubusercontent.com/Ahggggg/first-letters-clean-sheets/978e8d5e2e26eb195dd848c57a32830e875435a3/data/PHerc0175A/PHerc0175A_t275_s009.tifxyz/x.tif",
+    "sha256": "e10c2e51f26cb67fd8e2fa0f6fe96f679c20d8264c2551783775fa4d974403f3",
+    "bytes": 51572
+  },
+  "y.tif": {
+    "url": "https://raw.githubusercontent.com/Ahggggg/first-letters-clean-sheets/978e8d5e2e26eb195dd848c57a32830e875435a3/data/PHerc0175A/PHerc0175A_t275_s009.tifxyz/y.tif",
+    "sha256": "5d1f84c520cc292052c1c6586d5219c7f5b72b28ecd83c8df2d50c40b6ac073d",
+    "bytes": 51572
+  },
+  "z.tif": {
+    "url": "https://raw.githubusercontent.com/Ahggggg/first-letters-clean-sheets/978e8d5e2e26eb195dd848c57a32830e875435a3/data/PHerc0175A/PHerc0175A_t275_s009.tifxyz/z.tif",
+    "sha256": "70233bd3c19a7ca3579cd227eb78749af51a4661324f7a9c4d4d821475ee933e",
+    "bytes": 51572
+  }
+}

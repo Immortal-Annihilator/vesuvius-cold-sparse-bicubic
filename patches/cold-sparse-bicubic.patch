@@ -1,0 +1,176 @@
+--- /dev/null
++++ b/vc_reader/src/cpp/grid/sparse_tifxyz.hpp
+@@ -0,0 +1,63 @@
++// CPU-only, no full derivative arrays, exact same local Hermite cell arithmetic.
++#pragma once
++#include "derivatives.hpp"
++#include <cmath>
++namespace vcr::grid {
++// This helper is FOR geometry-only default tifxyz bicubic points (no external
++// vertex normals, triangles, or core-specific sign override). Callers needing
++// these options retain the established full-preparation path.
++inline bool geometryOnlySparseCell(const PointMap& g, const GridView& v,
++    int row, int col, float u, float w, float* out, float* step, float* colTan, float* rowTan)
++{
++    using geometry::store;
++    const int at[4]{row * g.width + col, row * g.width + col + 1,
++                    (row + 1) * g.width + col, (row + 1) * g.width + col + 1};
++    for (int k = 0; k < 4; ++k) if (!v.valid[at[k]]) return false;
++    if (v.piece && v.piece[col] != v.piece[col + 1]) return false;
++    Derivatives d{v, g.height, g.width};
++    float xyz[12], du[12], dv[12], duv[12];
++    const bool valid[4]{true,true,true,true};
++    for (int k = 0; k < 4; ++k) {
++        const int rr = row + k / 2, cc = col + k % 2;
++        store(xyz + 3*k, geometry::vector(v.xyz + 3*at[k]));
++        store(du + 3*k, d.first(rr, cc, true));
++        store(dv + 3*k, d.first(rr, cc, false));
++        // Stored=false recomputes neighboring first derivatives only in the
++        // same exact hole/piece fallback instead of requiring a full array.
++        store(duv + 3*k, d.mixed<false>(rr, cc));
++    }
++    GridView local; local.xyz=xyz; local.valid=valid;
++    local.du=du; local.dv=dv; local.duv=duv;
++    PointMap m = g; m.width = 2; m.height = 2;
++    return point(m, local, u, w, out, step, colTan, rowTan);
++}
++// Exact default tifxyz adapter. A 2x2 cell's four corners each require at most
++// one additional neighbor in each coordinate for all Hermite derivatives,
++// including the mixed derivative's one-sided fallback.
++inline bool geometryOnlySparsePointByteMask(const PointMap& g, const float* xyz,
++    const std::uint8_t* valid, float x, float y, float* out, float* step,
++    float* colTan, float* rowTan)
++{
++    if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || y < 0 ||
++        x > float(g.width - 1) || y > float(g.height - 1) || g.width < 2 || g.height < 2)
++        return false;
++    const float lastCol = float(g.width - 2), lastRow = float(g.height - 2);
++    const int col = int(floorf(x) < lastCol ? floorf(x) : lastCol),
++              row = int(floorf(y) < lastRow ? floorf(y) : lastRow);
++    const float u = x - float(col), w = y - float(row);
++    const int r0 = row > 0 ? row - 1 : 0, c0 = col > 0 ? col - 1 : 0;
++    const int r1 = row + 3 < g.height ? row + 3 : g.height;
++    const int c1 = col + 3 < g.width ? col + 3 : g.width;
++    const int nr = r1 - r0, nc = c1 - c0;
++    bool localValid[16]; float localXYZ[48];
++    for (int r = r0; r < r1; ++r) for (int c = c0; c < c1; ++c) {
++        const std::size_t src = std::size_t(r) * g.width + c;
++        const int to = (r - r0) * nc + c - c0;
++        localValid[to] = valid[src] != 0;
++        geometry::store(localXYZ + 3 * to, geometry::vector(xyz + 3 * src));
++    }
++    GridView v; v.xyz = localXYZ; v.valid = localValid;
++    PointMap m = g; m.width = nc; m.height = nr;
++    return geometryOnlySparseCell(m, v, row - r0, col - c0, u, w, out, step, colTan, rowTan);
++}
++}
+--- a/vc_reader/include/vc_reader/tifxyz.hpp
++++ b/vc_reader/include/vc_reader/tifxyz.hpp
+@@ -150,6 +150,11 @@
+     // unit spacing here, unit normals (column direction x row direction).
+     void pointsAt(const float* xy, std::size_t n, grid::Interpolation interpolation, float* xyz, float* normals = nullptr,
+                   float* columnTangents = nullptr, float* rowTangents = nullptr) const;
++    // Opt-in default bicubic queries for cold sparse batches; computes only the
++    // needed cell derivatives instead of constructing/caching the full grid.
++    // Normal and tangent/NaN semantics are identical to pointsAt(Bicubic).
++    void pointsAtSparseBicubic(const float* xy, std::size_t n, float* xyz, float* normals = nullptr,
++                               float* columnTangents = nullptr, float* rowTangents = nullptr) const;
+     // The same at every pixel of a raster.
+     void resample(const grid::Raster& raster, grid::Interpolation interpolation, float* xyz, float* normals = nullptr) const;
+     // tifxyz::fullRaster at this surface's scale.
+--- a/vc_reader/src/cpp/tifxyz/tifxyz.cpp
++++ b/vc_reader/src/cpp/tifxyz/tifxyz.cpp
+@@ -10,6 +10,7 @@
+ #include "vc_reader/zarr_write.hpp"
+ #include "../element_type.hpp"
+ #include "../rounding.hpp"
++#include "../grid/sparse_tifxyz.hpp"
+ #include "../platform_io.hpp"
+ 
+ #ifdef _WIN32
+@@ -296,6 +297,32 @@
+ void Surface::pointsAt(const float* xy, std::size_t n, grid::Interpolation interpolation, float* xyz, float* normals, float* columnTangents, float* rowTangents) const
+ {
+     interpolator(interpolation).pointsAt(xy, n, xyz, normals, columnTangents, rowTangents);
++}
++
++void Surface::pointsAtSparseBicubic(const float* xy, std::size_t n, float* xyz, float* normals,
++                                    float* columnTangents, float* rowTangents) const
++{
++    // The stock sampler uses float grid coordinates. Keep the opt-in form
++    // bounded so integer grid coordinates are representable exactly.
++    if (rows_ > (1LL << 24) || cols_ > (1LL << 24) || n > std::numeric_limits<std::size_t>::max() / 3 || (n && !xy))
++        throw std::invalid_argument("invalid sparse bicubic query extent");
++    if (!n) return;
++    std::vector<float> scratch;
++    if (!xyz) { scratch.resize(n * 3); xyz = scratch.data(); }
++    grid::PointMap g; g.width = int(cols_); g.height = int(rows_);
++    const float missing = std::numeric_limits<float>::quiet_NaN();
++    for (std::size_t i = 0; i < n; ++i) {
++        auto* du = columnTangents ? columnTangents + i * 3 : nullptr;
++        auto* dv = rowTangents ? rowTangents + i * 3 : nullptr;
++        auto* nrm = normals ? normals + i * 3 : nullptr;
++        auto* p = xyz + i * 3;
++        if (!grid::geometryOnlySparsePointByteMask(g, xyz_.data(), valid_.data(), xy[i * 2], xy[i * 2 + 1], p, nrm, du, dv)) {
++            std::fill_n(p, 3, missing);
++            if (nrm) std::fill_n(nrm, 3, missing);
++            if (du) std::fill_n(du, 3, missing);
++            if (dv) std::fill_n(dv, 3, missing);
++        }
++    }
+ }
+ 
+ void Surface::resample(const grid::Raster& raster, grid::Interpolation interpolation, float* xyz, float* normals) const
+--- a/vc_reader/src/cpp/tifxyz/bindings.hpp
++++ b/vc_reader/src/cpp/tifxyz/bindings.hpp
+@@ -54,8 +54,9 @@
+     return nb::ndarray<nb::numpy, bool, nb::ndim<2>>(data, 2, shape, owner);
+ }
+ 
+-inline nb::tuple pointsOut(const Surface& s, const float* xy, std::size_t n, std::size_t rows, std::size_t cols, grid::Interpolation mode, bool normals, bool tangents = false)
+-{
++inline nb::tuple pointsOut(const Surface& s, const float* xy, std::size_t n, std::size_t rows, std::size_t cols, grid::Interpolation mode, bool normals, bool tangents = false, bool coldSparse = false)
++{
++    if (coldSparse && mode != grid::Interpolation::Bicubic) throw nb::value_error("cold_sparse requires bicubic interpolation");
+     auto xyz = floats<3>({rows, cols, 3});
+     auto valid = nb::ndarray<nb::numpy, float, nb::ndim<3>>();
+     if (normals) valid = floats<3>({rows, cols, 3});
+@@ -63,8 +64,12 @@
+     auto dv = tangents ? floats<3>({rows, cols, 3}) : nb::ndarray<nb::numpy, float, nb::ndim<3>>();
+     {
+         nb::gil_scoped_release release;
+-        s.pointsAt(xy, n, mode, xyz.data(), normals ? valid.data() : nullptr,
+-                   tangents ? du.data() : nullptr, tangents ? dv.data() : nullptr);
++        if (coldSparse)
++            s.pointsAtSparseBicubic(xy, n, xyz.data(), normals ? valid.data() : nullptr,
++                                    tangents ? du.data() : nullptr, tangents ? dv.data() : nullptr);
++        else
++            s.pointsAt(xy, n, mode, xyz.data(), normals ? valid.data() : nullptr,
++                       tangents ? du.data() : nullptr, tangents ? dv.data() : nullptr);
+     }
+     if (tangents) return normals ? nb::make_tuple(xyz, finiteOf(xyz.data(), rows, cols), valid, du, dv)
+                                 : nb::make_tuple(xyz, finiteOf(xyz.data(), rows, cols), du, dv);
+@@ -226,7 +231,7 @@
+         })
+         .def("bounds", &Surface::bounds)
+         .def("retarget", &Surface::retargeted, "factor"_a)
+-        .def("points_at", [](const Surface& s, FloatsIn rows, FloatsIn cols, const std::string& interpolation, bool normals, bool tangents) {
++        .def("points_at", [](const Surface& s, FloatsIn rows, FloatsIn cols, const std::string& interpolation, bool normals, bool tangents, bool coldSparse) {
+             if (rows.ndim() != 2 || cols.ndim() != 2 || rows.shape(0) != cols.shape(0) || rows.shape(1) != cols.shape(1)) throw nb::value_error("points_at takes 2-D rows and columns of one shape");
+             const std::size_t r = rows.shape(0), c = rows.shape(1), n = r * c;
+             std::vector<float> xy(n * 2);
+@@ -234,9 +239,11 @@
+                 xy[i * 2] = cols.data()[i];
+                 xy[i * 2 + 1] = rows.data()[i];
+             }
+-            return pointsOut(s, xy.data(), n, r, c, grid::interpolationNamed(interpolation), normals, tangents);
+-        }, "rows"_a, "cols"_a, "interpolation"_a = "bicubic", "normals"_a = false, "tangents"_a = false,
+-           "Positions and validity; append normals when requested, then column/row tangents when tangents=True.")
++            return pointsOut(s, xy.data(), n, r, c, grid::interpolationNamed(interpolation), normals, tangents, coldSparse);
++        }, "rows"_a, "cols"_a, "interpolation"_a = "bicubic", "normals"_a = false, "tangents"_a = false, "cold_sparse"_a = false,
++           "Positions and validity; append normals when requested, then column/row tangents when tangents=True. "
++           "Use cold_sparse=True for one-off small bicubic batches without caching whole-grid derivatives; "
++           "retain the default for dense or repeatedly sampled surfaces.")
+         .def("resample", [](const Surface& s, std::array<double, 2> origin, std::array<double, 2> step, std::array<int, 2> size, const std::string& interpolation, bool normals) {
+             if (size[0] <= 0 || size[1] <= 0) throw nb::value_error("resample size must be positive");
+             return rasterOut(s, grid::Raster{origin[1], origin[0], step[1], step[0], size[1], size[0]}, grid::interpolationNamed(interpolation), normals);
